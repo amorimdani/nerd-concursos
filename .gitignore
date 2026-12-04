@@ -1,0 +1,11 @@
+.env
+scripts/.env
+scripts/monitor_state.json
+scripts/monitor.log
+backend/.venv/
+backend/*.db
+backend/__pycache__/
+__pycache__/
+*.py[cod]
+frontend/node_modules/
+frontend/dist/

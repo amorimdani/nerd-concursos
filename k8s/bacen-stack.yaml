@@ -1,0 +1,140 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bacen
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bacen-pg-pvc
+  namespace: bacen
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bacen-postgres
+  namespace: bacen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bacen-postgres
+  template:
+    metadata:
+      labels:
+        app: bacen-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - name: POSTGRES_DB
+              value: bacen
+            - name: POSTGRES_USER
+              value: bacen
+            - name: POSTGRES_PASSWORD
+              value: bacen_study_2026
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "bacen"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: bacen-pg-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bacen-postgres
+  namespace: bacen
+spec:
+  selector:
+    app: bacen-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bacen-app
+  namespace: bacen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: bacen-app
+  template:
+    metadata:
+      labels:
+        app: bacen-app
+    spec:
+      containers:
+        - name: app
+          image: bacen-app:latest
+          imagePullPolicy: Never
+          env:
+            - name: DATABASE_URL
+              value: postgresql+psycopg2://bacen:bacen_study_2026@bacen-postgres:5432/bacen
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bacen-service
+  namespace: bacen
+spec:
+  type: NodePort
+  selector:
+    app: bacen-app
+  ports:
+    - port: 8000
+      targetPort: 8000
+      nodePort: 30800
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bacen-ingress
+  namespace: bacen
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: bacen.201.23.82.33.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bacen-service
+                port:
+                  number: 8000
