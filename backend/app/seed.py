@@ -201,7 +201,40 @@ def seed_database(db: Session) -> None:
                         )
                     )
             else:
+                subj.name = item["name"]
+                subj.category = item["category"]
+                subj.cargo_focus = item["cargo_focus"]
+                subj.weight_priority = item["weight_priority"]
                 subj.order_index = item["order_index"]
+                subj.description = item["description"]
+                subj.fgv_notes = item["fgv_notes"]
+
+                # Sync standardized playlist resources while preserving completion state
+                desired_resources = item.get("resources", [])
+                completed_urls = {r.url for r in subj.resources if r.completed}
+                completed_titles = {r.title.lower() for r in subj.resources if r.completed}
+                current_sig = [(r.title, r.resource_type, r.provider, r.url, r.order_index) for r in subj.resources]
+                desired_sig = [
+                    (res["title"], res["resource_type"], res["provider"], res["url"], r_idx)
+                    for r_idx, res in enumerate(desired_resources, start=1)
+                ]
+                if current_sig != desired_sig:
+                    db.query(StudyResource).filter(StudyResource.subject_id == subj.id).delete()
+                    for r_idx, res in enumerate(desired_resources, start=1):
+                        is_done = res["url"] in completed_urls or res["title"].lower() in completed_titles
+                        db.add(
+                            StudyResource(
+                                subject_id=subj.id,
+                                title=res["title"],
+                                resource_type=res["resource_type"],
+                                provider=res["provider"],
+                                url=res["url"],
+                                description=res["description"],
+                                order_index=r_idx,
+                                completed=is_done,
+                            )
+                        )
+
                 # Refresh topics if parsed markdown has more subtopics/topics than DB
                 expected_topics = _build_topics_for_subject(item, parsed_sections)
                 expected_sub_count = sum(len(t["subtopics"]) for t in expected_topics)

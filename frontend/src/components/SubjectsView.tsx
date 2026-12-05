@@ -1,7 +1,21 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { SubjectDetail, SubjectSummary } from "../types";
-import { CheckCircle2, Circle, ExternalLink, FileText, PlayCircle, Search, Sparkles } from "lucide-react";
+import { BookOpen, CheckCircle2, Circle, ClipboardCheck, ExternalLink, FileText, GraduationCap, PlayCircle, Search, Sparkles } from "lucide-react";
+
+const CATEGORY_ORDER = [
+  "Conhecimentos Básicos",
+  "Auditoria, Economia & Controle",
+  "Específicos TI",
+];
+
+const RESOURCE_STYLE: Record<string, { label: string; badgeClass: string; icon: typeof PlayCircle }> = {
+  video: { label: "Videoaula", badgeClass: "bg-rose-50 text-rose-700 border-rose-200", icon: PlayCircle },
+  pdf: { label: "Base Oficial", badgeClass: "bg-blue-50 text-blue-700 border-blue-200", icon: FileText },
+  artigo: { label: "Doc / Guia", badgeClass: "bg-amber-50 text-amber-700 border-amber-200", icon: BookOpen },
+  curso: { label: "Curso", badgeClass: "bg-violet-50 text-violet-700 border-violet-200", icon: GraduationCap },
+  provas: { label: "Provas FGV", badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200", icon: ClipboardCheck },
+};
 
 interface Props {
   subjects: SubjectSummary[];
@@ -11,6 +25,8 @@ interface Props {
 
 export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props) {
   const [cargoFilter, setCargoFilter] = useState<string>("Todos");
+  const [categoryFilter, setCategoryFilter] = useState<string>("Todas");
+  const [topicFilter, setTopicFilter] = useState<"all" | "pending" | "done">("all");
   const [selectedSlug, setSelectedSlug] = useState<string>(initialSlug || subjects[0]?.slug || "");
   const [detail, setDetail] = useState<SubjectDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -32,7 +48,9 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
   }, [searchQuery]);
 
   const filtered = subjects.filter(
-    (s) => cargoFilter === "Todos" || s.cargo_focus === cargoFilter || s.cargo_focus === "Ambos"
+    (s) =>
+      (cargoFilter === "Todos" || s.cargo_focus === cargoFilter || s.cargo_focus === "Ambos") &&
+      (categoryFilter === "Todas" || s.category === categoryFilter)
   );
 
   useEffect(() => {
@@ -40,10 +58,15 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
   }, [initialSlug]);
 
   useEffect(() => {
-    if (!selectedSlug && filtered.length > 0) {
+    if (filtered.length > 0 && (!selectedSlug || !filtered.some((s) => s.slug === selectedSlug))) {
       setSelectedSlug(filtered[0].slug);
     }
   }, [filtered, selectedSlug]);
+
+  const groupedSubjects = CATEGORY_ORDER.map((cat) => ({
+    category: cat,
+    items: filtered.filter((s) => s.category === cat),
+  })).filter((g) => g.items.length > 0);
 
   useEffect(() => {
     if (!selectedSlug) return;
@@ -116,6 +139,22 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5">
+        {["Todas", ...CATEGORY_ORDER].map((cat) => (
+          <button
+            key={cat}
+            onClick={() => setCategoryFilter(cat)}
+            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+              categoryFilter === cat
+                ? "border-zinc-900 bg-zinc-900 text-white"
+                : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900"
+            }`}
+          >
+            {cat}
+          </button>
+        ))}
+      </div>
+
       {searchResults.length > 0 && (
         <div className="rounded-xl border border-zinc-200 bg-white p-4 space-y-2">
           <p className="text-xs font-semibold text-zinc-700">
@@ -142,33 +181,62 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-4 space-y-1.5">
-          {filtered.map((s) => {
-            const pct = s.total_topics ? Math.round((s.completed_topics / s.total_topics) * 100) : 0;
-            const active = s.slug === selectedSlug;
-            return (
-              <button
-                key={s.id}
-                onClick={() => setSelectedSlug(s.slug)}
-                className={`w-full rounded-xl border p-3 text-left transition ${
-                  active
-                    ? "border-zinc-900 bg-white shadow-xs"
-                    : "border-zinc-200 bg-white/70 hover:bg-white"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-sm font-medium text-zinc-900">{s.name}</span>
-                  <span className="text-xs font-medium text-zinc-500 shrink-0">{pct}%</span>
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
-                  <span>{s.category}</span>
-                  <span>•</span>
-                  <span>{s.total_topics} tópicos</span>
-                </div>
-              </button>
-            );
-          })}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto pr-1">
+          {groupedSubjects.map((group) => (
+            <div key={group.category} className="space-y-1.5">
+              <div className="flex items-center justify-between px-1">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  {group.category}
+                </span>
+                <span className="text-[11px] text-zinc-400">{group.items.length}</span>
+              </div>
+              {group.items.map((s) => {
+                const pct = s.total_topics ? Math.round((s.completed_topics / s.total_topics) * 100) : 0;
+                const active = s.slug === selectedSlug;
+                return (
+                  <button
+                    key={s.id}
+                    onClick={() => setSelectedSlug(s.slug)}
+                    className={`w-full rounded-xl border p-3 text-left transition ${
+                      active
+                        ? "border-zinc-900 bg-white shadow-xs"
+                        : "border-zinc-200 bg-white/70 hover:bg-white"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-medium text-zinc-900">
+                        <span className="mr-1.5 font-mono text-xs text-zinc-400">
+                          {String(s.order_index).padStart(2, "0")}
+                        </span>
+                        {s.name}
+                      </span>
+                      <span className="text-xs font-medium text-zinc-500 shrink-0">{pct}%</span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                      <div className="flex items-center gap-1.5">
+                        {s.weight_priority === 3 && (
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
+                            Crítica
+                          </span>
+                        )}
+                        <span>{s.cargo_focus}</span>
+                        <span>•</span>
+                        <span>{s.total_topics} tópicos</span>
+                      </div>
+                      <span>{s.completed_resources}/{s.total_resources} trilha</span>
+                    </div>
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-100">
+                      <div
+                        className="h-full rounded-full bg-emerald-600 transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
         <div className="lg:col-span-8">
@@ -201,62 +269,102 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
               </div>
 
               <div className="rounded-xl border border-zinc-200 bg-white p-5">
-                <h3 className="text-sm font-semibold text-zinc-900 mb-3">
-                  Playlist Pública de Teoria, Aulas e PDFs ({detail.resources.length})
-                </h3>
-                <div className="space-y-2">
-                  {detail.resources.map((res, idx) => (
-                    <div
-                      key={res.id}
-                      className="flex items-start gap-3 rounded-lg border border-zinc-100 p-3 hover:bg-zinc-50/60 transition"
-                    >
-                      <button
-                        onClick={() => handleToggleResource(res.id)}
-                        className="mt-0.5 text-zinc-400 hover:text-emerald-600 shrink-0"
-                        title="Marcar como estudado"
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-zinc-900">
+                      Trilha Padrão de Estudos ({detail.resources.filter((r) => r.completed).length}/{detail.resources.length} concluídos)
+                    </h3>
+                    <p className="text-[11px] text-zinc-500">Siga na ordem: Videoaula → Base Oficial → Aprofundamento → Prática FGV</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {detail.resources.map((res, idx) => {
+                    const style = RESOURCE_STYLE[res.resource_type] ?? RESOURCE_STYLE.artigo;
+                    const Icon = style.icon;
+                    return (
+                      <div
+                        key={res.id}
+                        className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
+                          res.completed
+                            ? "border-emerald-200 bg-emerald-50/30"
+                            : "border-zinc-200 bg-zinc-50/40 hover:bg-white hover:border-zinc-300"
+                        }`}
                       >
-                        {res.completed ? (
-                          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                        ) : (
-                          <Circle className="h-5 w-5" />
-                        )}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-mono text-zinc-400">#{idx + 1}</span>
-                          {res.resource_type === "video" ? (
-                            <PlayCircle className="h-3.5 w-3.5 text-rose-600" />
-                          ) : (
-                            <FileText className="h-3.5 w-3.5 text-blue-600" />
-                          )}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                                ETAPA {String(idx + 1).padStart(2, "0")}
+                              </span>
+                              <span className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${style.badgeClass}`}>
+                                <Icon className="h-3 w-3" />
+                                {style.label}
+                              </span>
+                            </div>
+                            <button
+                              onClick={() => handleToggleResource(res.id)}
+                              className="text-zinc-400 hover:text-emerald-600 shrink-0"
+                              title={res.completed ? "Desmarcar etapa" : "Marcar etapa como concluída"}
+                            >
+                              {res.completed ? (
+                                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                              ) : (
+                                <Circle className="h-5 w-5" />
+                              )}
+                            </button>
+                          </div>
+                          <p className={`text-sm font-semibold leading-snug ${res.completed ? "line-through text-zinc-400" : "text-zinc-900"}`}>
+                            {res.title}
+                          </p>
+                          <p className="text-xs leading-relaxed text-zinc-500">{res.description}</p>
+                        </div>
+                        <div className="mt-3 flex items-center justify-between border-t border-zinc-200/70 pt-2.5">
+                          <span className="rounded bg-white border border-zinc-200 px-2 py-0.5 text-[10px] font-medium text-zinc-600">
+                            {res.provider}
+                          </span>
                           <a
                             href={res.url}
                             target="_blank"
                             rel="noreferrer"
-                            className={`text-sm font-medium hover:underline inline-flex items-center gap-1 ${
-                              res.completed ? "line-through text-zinc-400" : "text-zinc-900"
-                            }`}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-900 hover:text-emerald-700"
                           >
-                            {res.title}
+                            Abrir material
                             <ExternalLink className="h-3 w-3" />
                           </a>
-                          <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
-                            {res.provider}
-                          </span>
                         </div>
-                        <p className="mt-1 text-xs text-zinc-500">{res.description}</p>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
               <div className="rounded-xl border border-zinc-200 bg-white p-5">
-                <h3 className="text-sm font-semibold text-zinc-900 mb-3">
-                  Ordem de Tópicos do Edital ({detail.topics.length})
-                </h3>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-zinc-900">
+                    Ordem de Tópicos do Edital ({detail.topics.filter((t) => t.completed).length}/{detail.topics.length})
+                  </h3>
+                  <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-0.5">
+                    {([
+                      ["all", "Todos"],
+                      ["pending", "Pendentes"],
+                      ["done", "Concluídos"],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        onClick={() => setTopicFilter(key)}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                          topicFilter === key ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500 hover:text-zinc-900"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="divide-y divide-zinc-100">
-                  {detail.topics.map((t, idx) => (
+                  {detail.topics
+                    .filter((t) => (topicFilter === "pending" ? !t.completed : topicFilter === "done" ? t.completed : true))
+                    .map((t, idx) => (
                     <div key={t.id} className="py-4 flex items-start gap-3">
                       <button
                         onClick={() => handleToggleTopic(t.id)}
@@ -269,17 +377,22 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
                         )}
                       </button>
                       <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex items-start gap-2">
+                        <div className="flex flex-wrap items-start gap-2">
                           <span className="mt-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded bg-zinc-100 px-1.5 text-[11px] font-mono font-semibold text-zinc-600 shrink-0">
                             {String(idx + 1).padStart(2, "0")}
                           </span>
                           <p
-                            className={`text-sm font-medium leading-relaxed ${
+                            className={`text-sm font-medium leading-relaxed flex-1 ${
                               t.completed ? "line-through text-zinc-400" : "text-zinc-900"
                             }`}
                           >
                             {t.title}
                           </p>
+                          {t.source_tag && t.source_tag !== "Edital BACEN" && (
+                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 shrink-0">
+                              {t.source_tag}
+                            </span>
+                          )}
                         </div>
                         {t.subtopics.length > 0 && (
                           <ul className="ml-7 space-y-1.5 text-xs leading-relaxed text-zinc-600">
