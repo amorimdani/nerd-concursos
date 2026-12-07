@@ -124,11 +124,17 @@ metadata:
   name: bacen-ingress
   namespace: bacen
   annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: web
+    cert-manager.io/cluster-issuer: duckdns-letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts:
+        - bacen.danicode.duckdns.org
+      secretName: bacen-tls-certificate
   rules:
-    - host: bacen.201.23.82.33.nip.io
+    - host: bacen.danicode.duckdns.org
       http:
         paths:
           - path: /
