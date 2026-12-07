@@ -1,0 +1,51 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: bacen-monitor-state-pvc
+  namespace: bacen
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: bacen-monitor-telegram
+  namespace: bacen
+spec:
+  schedule: "0 11 * * *" # 08:00 BRT (UTC-3)
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: monitor
+              image: bacen-app:latest
+              imagePullPolicy: IfNotPresent
+              command: ["python", "/opt/monitor/monitor_concursos.py"]
+              env:
+                - name: MONITOR_STATE_PATH
+                  value: /state/monitor_state.json
+              envFrom:
+                - secretRef:
+                    name: bacen-telegram-secret
+              volumeMounts:
+                - name: script
+                  mountPath: /opt/monitor
+                  readOnly: true
+                - name: state
+                  mountPath: /state
+          volumes:
+            - name: script
+              configMap:
+                name: bacen-monitor-script
+            - name: state
+              persistentVolumeClaim:
+                claimName: bacen-monitor-state-pvc

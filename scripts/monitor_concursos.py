@@ -1,4 +1,4 @@
-"""Daily monitor for BACEN 2026/2027 and similar >= R$ 15k public exams via Gemini Search + Telegram."""
+"""Daily monitor for BACEN 2026/2027 and similar >= R$ 15k public exams via Google News RSS + Telegram."""
 
 from __future__ import annotations
 
@@ -6,39 +6,27 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote_plus
 import httpx
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ENV_PATH = SCRIPT_DIR / ".env"
-STATE_PATH = SCRIPT_DIR / "monitor_state.json"
+STATE_PATH = Path(os.environ.get("MONITOR_STATE_PATH", str(SCRIPT_DIR / "monitor_state.json")))
 
-MONITOR_PROMPT = """Você é um monitor especializado em concursos públicos federais.
-Verifique o andamento real e oficial (últimas 24h) do concurso do Banco Central do Brasil (Bacen) 2026/2027
-(banca FGV, 100 vagas Auditor + 50 Técnico) e dos concursos similares com salários >= R$ 15 mil:
-Receita Federal (RFB), CGU, TCU, Tesouro Nacional (STN), SEFAZ-BA, TCE-RJ, ANPD, SUSEP, CVM e BNDES.
-
-Linha de base já conhecida (NÃO avise sobre isso):
-- Bacen: Portaria MGI 5.508/2026, contrato FGV assinado em 18/11/2026, edital previsto até 30/12/2026, PLV 12/2026 aguardando sanção/veto.
-- RFB: Portaria MGI 5.505, banca FGV definida, edital previsto dez/2026-jan/2027.
-- CGU: edital Cebraspe publicado (inscrições encerradas nov/2026).
-
-Priorize fontes oficiais (bcb.gov.br, conhecimento.fgv.br, in.gov.br, gov.br) e grandes portais (Gran, Direção, Folha Dirigida).
-Busque APENAS novidades concretas: publicação de edital no DOU, cronograma, vagas/especialidades, retificações, ou sanção/veto presidencial.
-
-REGRA DE SILÊNCIO:
-Se NÃO houver novidade concreta além da linha de base (ou apenas artigos reciclados/especulativos), responda EXATAMENTE e APENAS:
-SEM_NOVIDADES
-
-Se houver novidade real, responda de forma clean, curta e direta em Telegram Markdown (sem excesso de emojis ou texto longo):
-*[Órgão] — [O que mudou em 1 linha]* ([Data])
-
-• [Ponto-chave 1]
-• [Ponto-chave 2 (opcional)]
-
-Fonte: [URL direta]
-"""
+RSS_QUERY = (
+    'concurso ("Banco Central" OR BACEN OR "Receita Federal" OR CGU OR TCU '
+    'OR "Tesouro Nacional" OR "SEFAZ-BA" OR "TCE-RJ" OR ANPD OR SUSEP OR CVM OR BNDES) '
+    '(edital OR banca OR FGV OR vagas OR cronograma OR retificacao) when:2d'
+)
+GOOGLE_NEWS_RSS_URL = (
+    f"https://news.google.com/rss/search?q={quote_plus(RSS_QUERY)}&hl=pt-BR&gl=BR&ceid=BR:pt-419"
+)
+MAX_ITEMS_PER_RUN = 5
+MAX_SEEN_LINKS = 200
 
 
 def load_env(path: Path | None = None) -> dict[str, str]:
@@ -75,19 +63,34 @@ def save_state(state: dict, path: Path | None = None) -> None:
     target.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def query_gemini_with_search(api_key: str, model: str = "gemini-2.5-flash") -> str:
-    """Call Gemini generateContent API with Google Search grounding enabled."""
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    payload = {
-        "contents": [{"parts": [{"text": MONITOR_PROMPT}]}],
-        "tools": [{"google_search": {}}],
-        "generationConfig": {"temperature": 0.2},
-    }
-    resp = httpx.post(url, params={"key": api_key}, json=payload, timeout=60.0)
+def _escape_md(text: str) -> str:
+    """Escape characters that break legacy Telegram Markdown."""
+    return re.sub(r"([*_`\[])", r"\\\1", text)
+
+
+def query_google_news_rss(url: str = GOOGLE_NEWS_RSS_URL) -> list[dict[str, str]]:
+    """Fetch and parse recent exam news items from Google News RSS."""
+    resp = httpx.get(url, timeout=30.0, follow_redirects=True)
     resp.raise_for_status()
-    data = resp.json()
-    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-    return "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+    root = ET.fromstring(resp.text)
+    items: list[dict[str, str]] = []
+    for item in root.findall("./channel/item"):
+        title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        pub_date = (item.findtext("pubDate") or "").strip()
+        if title and link:
+            items.append({"title": title, "link": link, "pub_date": pub_date})
+    return items
+
+
+def format_news_message(items: list[dict[str, str]]) -> str:
+    """Format RSS items into a clean Telegram Markdown message."""
+    lines = ["🚨 *Monitor Concursos (Google News)*", ""]
+    for item in items[:MAX_ITEMS_PER_RUN]:
+        title = _escape_md(item["title"])
+        lines.append(f"• {title}")
+        lines.append(f"  {item['link']}")
+    return "\n".join(lines)
 
 
 def send_telegram(bot_token: str, chat_id: str, text: str) -> None:
@@ -107,12 +110,10 @@ def send_telegram(bot_token: str, chat_id: str, text: str) -> None:
 
 
 def run_monitor(test_mode: bool = False) -> str:
-    """Run one monitoring cycle and notify Telegram only on concrete new updates."""
+    """Run one monitoring cycle via Google News RSS and notify Telegram on new items."""
     env = load_env()
     bot_token = env.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = env.get("TELEGRAM_CHAT_ID", "")
-    api_key = env.get("GEMINI_API_KEY", "")
-    model = env.get("GEMINI_MODEL", "gemini-2.5-flash")
 
     if not bot_token or not chat_id:
         raise RuntimeError("Configure TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID em scripts/.env")
@@ -121,30 +122,32 @@ def run_monitor(test_mode: bool = False) -> str:
         send_telegram(
             bot_token,
             chat_id,
-            "✅ *Monitor BACEN & Similares ativo!*\nVocê será avisado aqui sempre que houver novidades oficiais.",
+            "✅ *Monitor BACEN & Similares ativo!*\nVocê será avisado aqui sempre que houver novidades no Google News.",
         )
         return "TEST_SENT"
 
-    if not api_key:
-        raise RuntimeError("Configure GEMINI_API_KEY em scripts/.env")
-
-    result = query_gemini_with_search(api_key, model=model)
+    items = query_google_news_rss()
     now_iso = datetime.now(timezone.utc).isoformat()
     state = load_state()
+    seen_links = list(state.get("seen_links", []))
+    seen_set = set(seen_links)
 
-    if not result or result.strip() == "SEM_NOVIDADES":
+    new_items = [item for item in items if item["link"] not in seen_set]
+    if not new_items:
         state["last_run"] = now_iso
         save_state(state)
         return "SEM_NOVIDADES"
 
-    msg_hash = hashlib.sha256(result.encode("utf-8")).hexdigest()
+    message = format_news_message(new_items)
+    msg_hash = hashlib.sha256(message.encode("utf-8")).hexdigest()
     if msg_hash == state.get("last_hash"):
         state["last_run"] = now_iso
         save_state(state)
         return "DUPLICATE_SKIPPED"
 
-    send_telegram(bot_token, chat_id, result)
-    save_state({"last_hash": msg_hash, "last_run": now_iso})
+    send_telegram(bot_token, chat_id, message)
+    updated_links = (seen_links + [i["link"] for i in new_items[:MAX_ITEMS_PER_RUN]])[-MAX_SEEN_LINKS:]
+    save_state({"last_hash": msg_hash, "last_run": now_iso, "seen_links": updated_links})
     return "NOTIFIED"
 
 
