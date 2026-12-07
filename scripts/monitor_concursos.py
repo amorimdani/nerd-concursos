@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,15 +19,27 @@ ENV_PATH = SCRIPT_DIR / ".env"
 STATE_PATH = Path(os.environ.get("MONITOR_STATE_PATH", str(SCRIPT_DIR / "monitor_state.json")))
 
 RSS_QUERY = (
-    'concurso ("Banco Central" OR BACEN OR "Receita Federal" OR CGU OR TCU '
-    'OR "Tesouro Nacional" OR "SEFAZ-BA" OR "TCE-RJ" OR ANPD OR SUSEP OR CVM OR BNDES) '
-    '(edital OR banca OR FGV OR vagas OR cronograma OR retificacao) when:2d'
+    'concurso ("Banco Central" OR BACEN OR "Receita Federal" OR TCU OR CGU '
+    'OR "Câmara dos Deputados" OR Senado OR "Auditor Fiscal" OR Magistratura '
+    'OR "Ministério Público" OR Procurador OR "20 mil" OR "R$ 20" OR "25 mil" OR "30 mil") '
+    '(edital OR banca OR vagas OR cronograma OR autorizado OR inscrições) when:2d'
 )
 GOOGLE_NEWS_RSS_URL = (
     f"https://news.google.com/rss/search?q={quote_plus(RSS_QUERY)}&hl=pt-BR&gl=BR&ceid=BR:pt-419"
 )
 MAX_ITEMS_PER_RUN = 5
 MAX_SEEN_LINKS = 200
+MAX_SEEN_TOPICS = 200
+TOPIC_OVERLAP_THRESHOLD = 0.45
+STOPWORDS = frozenset({
+    "concurso", "concursos", "publico", "publicos", "edital", "editais",
+    "vaga", "vagas", "salario", "salarios", "remuneracao", "inicial",
+    "mil", "reais", "banca", "para", "com", "sem", "por", "que", "dos",
+    "das", "nos", "nas", "uma", "uns", "umas", "sobre", "novo", "nova",
+    "novos", "novas", "ate", "apos", "entre", "pode", "ter", "tem", "sao",
+    "esta", "como", "mais", "confira", "veja", "saiba", "inscricoes",
+    "abertas", "previsto", "prevista", "autorizado", "autorizada", "2026", "2027",
+})
 
 
 def load_env(path: Path | None = None) -> dict[str, str]:
@@ -83,14 +96,57 @@ def query_google_news_rss(url: str = GOOGLE_NEWS_RSS_URL) -> list[dict[str, str]
     return items
 
 
+def _split_title_source(raw_title: str) -> tuple[str, str]:
+    """Extract headline and source name from Google News 'Title - Source' format."""
+    if " - " in raw_title:
+        headline, source = raw_title.rsplit(" - ", 1)
+        return headline.strip(), source.strip()
+    return raw_title.strip(), "Google News"
+
+
+def _topic_tokens(raw_title: str) -> list[str]:
+    """Extract normalized non-stopword tokens from a headline for topic deduplication."""
+    headline, _ = _split_title_source(raw_title)
+    ascii_text = unicodedata.normalize("NFKD", headline).encode("ascii", "ignore").decode("ascii").lower()
+    words = re.findall(r"[a-z0-9]+", ascii_text)
+    return sorted({w for w in words if len(w) >= 3 and w not in STOPWORDS})
+
+
+def _is_same_topic(tokens: list[str], existing_topics: list[list[str]]) -> bool:
+    """Return True if token overlap with any existing topic meets the similarity threshold."""
+    if not tokens:
+        return False
+    token_set = set(tokens)
+    for prev in existing_topics:
+        prev_set = set(prev)
+        denom = min(len(token_set), len(prev_set))
+        if denom > 0 and (len(token_set & prev_set) / denom) >= TOPIC_OVERLAP_THRESHOLD:
+            return True
+    return False
+
+
 def format_news_message(items: list[dict[str, str]]) -> str:
-    """Format RSS items into a clean Telegram Markdown message."""
-    lines = ["🚨 *Monitor Concursos (Google News)*", ""]
-    for item in items[:MAX_ITEMS_PER_RUN]:
-        title = _escape_md(item["title"])
-        lines.append(f"• {title}")
-        lines.append(f"  {item['link']}")
-    return "\n".join(lines)
+    """Format RSS items into a clean, visually divided Telegram Markdown message."""
+    now_brt = datetime.now(timezone.utc).astimezone().strftime("%d/%m/%Y %H:%M")
+    blocks = [
+        "📢 *MONITOR CONCURSOS (BACEN & >= R$ 20k)*",
+        f"🗓 _{now_brt}_",
+        "━━━━━━━━━━━━━━━━━━━━",
+    ]
+    selected = items[:MAX_ITEMS_PER_RUN]
+    for idx, item in enumerate(selected, start=1):
+        headline, source = _split_title_source(item["title"])
+        safe_headline = _escape_md(headline)
+        safe_source = _escape_md(source)
+        blocks.append(
+            f"\n*{idx}. {safe_headline}*\n"
+            f"📰 _Fonte:_ {safe_source}\n"
+            f"🔗 [Ler matéria completa]({item['link']})"
+        )
+        if idx < len(selected):
+            blocks.append("\n────────────────────")
+    blocks.append("\n━━━━━━━━━━━━━━━━━━━━")
+    return "\n".join(blocks)
 
 
 def send_telegram(bot_token: str, chat_id: str, text: str) -> None:
@@ -102,7 +158,7 @@ def send_telegram(bot_token: str, chat_id: str, text: str) -> None:
             "chat_id": chat_id,
             "text": text,
             "parse_mode": "Markdown",
-            "disable_web_page_preview": False,
+            "disable_web_page_preview": True,
         },
         timeout=30.0,
     )
@@ -131,14 +187,28 @@ def run_monitor(test_mode: bool = False) -> str:
     state = load_state()
     seen_links = list(state.get("seen_links", []))
     seen_set = set(seen_links)
+    seen_topics: list[list[str]] = list(state.get("seen_topics", []))
 
-    new_items = [item for item in items if item["link"] not in seen_set]
-    if not new_items:
+    unique_items: list[dict[str, str]] = []
+    batch_topics: list[list[str]] = []
+    for item in items:
+        if item["link"] in seen_set:
+            continue
+        tokens = _topic_tokens(item["title"])
+        if _is_same_topic(tokens, seen_topics) or _is_same_topic(tokens, batch_topics):
+            continue
+        unique_items.append(item)
+        if tokens:
+            batch_topics.append(tokens)
+        if len(unique_items) >= MAX_ITEMS_PER_RUN:
+            break
+
+    if not unique_items:
         state["last_run"] = now_iso
         save_state(state)
         return "SEM_NOVIDADES"
 
-    message = format_news_message(new_items)
+    message = format_news_message(unique_items)
     msg_hash = hashlib.sha256(message.encode("utf-8")).hexdigest()
     if msg_hash == state.get("last_hash"):
         state["last_run"] = now_iso
@@ -146,8 +216,14 @@ def run_monitor(test_mode: bool = False) -> str:
         return "DUPLICATE_SKIPPED"
 
     send_telegram(bot_token, chat_id, message)
-    updated_links = (seen_links + [i["link"] for i in new_items[:MAX_ITEMS_PER_RUN]])[-MAX_SEEN_LINKS:]
-    save_state({"last_hash": msg_hash, "last_run": now_iso, "seen_links": updated_links})
+    updated_links = (seen_links + [i["link"] for i in unique_items])[-MAX_SEEN_LINKS:]
+    updated_topics = (seen_topics + batch_topics)[-MAX_SEEN_TOPICS:]
+    save_state({
+        "last_hash": msg_hash,
+        "last_run": now_iso,
+        "seen_links": updated_links,
+        "seen_topics": updated_topics,
+    })
     return "NOTIFIED"
 
 
