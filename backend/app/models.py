@@ -115,6 +115,8 @@ class SimuladoSession(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     title: Mapped[str] = mapped_column(String(200))
     banca_filter: Mapped[str] = mapped_column(String(50), default="Todas")
+    exam_mode: Mapped[str] = mapped_column(String(40), default="fgv")  # fgv, cebraspe, custom
+    time_limit_seconds: Mapped[int] = mapped_column(Integer, default=0)
     total_questions: Mapped[int] = mapped_column(Integer)
     correct_count: Mapped[int] = mapped_column(Integer, default=0)
     score_percent: Mapped[float] = mapped_column(default=0.0)

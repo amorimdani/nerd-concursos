@@ -49,6 +49,8 @@ export const api = {
     subtopic?: string;
     difficulty?: string;
     is_real?: boolean;
+    status?: string;
+    search?: string;
   }) => {
     const sp = new URLSearchParams();
     if (params.banca && params.banca !== "Todas") sp.set("banca", params.banca);
@@ -57,6 +59,8 @@ export const api = {
     if (params.subtopic) sp.set("subtopic", params.subtopic);
     if (params.difficulty && params.difficulty !== "Todas") sp.set("difficulty", params.difficulty);
     if (params.is_real !== undefined) sp.set("is_real", String(params.is_real));
+    if (params.status && params.status !== "all") sp.set("status", params.status);
+    if (params.search && params.search.trim()) sp.set("search", params.search.trim());
     const qs = sp.toString();
     return request<Question[]>(`/api/questions${qs ? `?${qs}` : ""}`);
   },
@@ -67,6 +71,8 @@ export const api = {
     subtopic?: string;
     difficulty?: string;
     is_real?: boolean;
+    status?: string;
+    search?: string;
     page?: number;
     page_size?: number;
   }) => {
@@ -77,6 +83,8 @@ export const api = {
     if (params.subtopic) sp.set("subtopic", params.subtopic);
     if (params.difficulty && params.difficulty !== "Todas") sp.set("difficulty", params.difficulty);
     if (params.is_real !== undefined) sp.set("is_real", String(params.is_real));
+    if (params.status && params.status !== "all") sp.set("status", params.status);
+    if (params.search && params.search.trim()) sp.set("search", params.search.trim());
     if (params.page) sp.set("page", String(params.page));
     if (params.page_size) sp.set("page_size", String(params.page_size));
     const qs = sp.toString();
@@ -95,8 +103,12 @@ export const api = {
     topic_id?: number;
     subtopic?: string;
     is_real?: boolean;
+    exam_mode?: string;
+    time_limit_seconds?: number;
+    only_wrong?: boolean;
     count: number;
   }) => request<SimuladoSession>("/api/simulados", { method: "POST", body: JSON.stringify(body) }),
+  getSimuladoResult: (id: number) => request<SimuladoResult>(`/api/simulados/${id}/result`),
   submitSimulado: (id: number, answers: Record<string, string>, duration_seconds: number) =>
     request<SimuladoResult>(`/api/simulados/${id}/submit`, {
       method: "POST",

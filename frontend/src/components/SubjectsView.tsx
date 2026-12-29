@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { SubjectDetail, SubjectSummary } from "../types";
-import { BookOpen, CheckCircle2, Circle, ClipboardCheck, ExternalLink, FileText, GraduationCap, PlayCircle, Search, Sparkles } from "lucide-react";
+import type { NavigateContext, SubjectDetail, SubjectSummary } from "../types";
+import { BookOpen, CheckCircle2, Circle, ClipboardCheck, ExternalLink, FileText, GraduationCap, HelpCircle, PlayCircle, Search, Sparkles, Timer } from "lucide-react";
 
 const CATEGORY_ORDER = [
   "Conhecimentos Básicos",
@@ -21,9 +21,10 @@ interface Props {
   subjects: SubjectSummary[];
   initialSlug?: string;
   onProgressChange: () => void;
+  onNavigate?: (tab: "questions" | "simulado", ctx?: NavigateContext) => void;
 }
 
-export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props) {
+export function SubjectsView({ subjects, initialSlug, onProgressChange, onNavigate }: Props) {
   const [cargoFilter, setCargoFilter] = useState<string>("Todos");
   const [categoryFilter, setCategoryFilter] = useState<string>("Todas");
   const [topicFilter, setTopicFilter] = useState<"all" | "pending" | "done">("all");
@@ -247,13 +248,33 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
           ) : (
             <div className="space-y-5">
               <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700">
-                    {detail.category}
-                  </span>
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
-                    Foco: {detail.cargo_focus}
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-medium text-zinc-700">
+                      {detail.category}
+                    </span>
+                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">
+                      Foco: {detail.cargo_focus}
+                    </span>
+                  </div>
+                  {onNavigate && detail.question_count > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => onNavigate("questions", { subjectId: detail.id })}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 transition"
+                      >
+                        <HelpCircle className="h-3.5 w-3.5 text-zinc-500" />
+                        Treinar Questões ({detail.question_count})
+                      </button>
+                      <button
+                        onClick={() => onNavigate("simulado", { subjectId: detail.id })}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 transition"
+                      >
+                        <Timer className="h-3.5 w-3.5" />
+                        Simulado da Matéria
+                      </button>
+                    </div>
+                  )}
                 </div>
                 <h2 className="text-lg font-semibold text-zinc-900">{detail.name}</h2>
                 <p className="text-sm text-zinc-600">{detail.description}</p>
@@ -392,6 +413,14 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange }: Props)
                             <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 shrink-0">
                               {t.source_tag}
                             </span>
+                          )}
+                          {onNavigate && detail.question_count > 0 && (
+                            <button
+                              onClick={() => onNavigate("questions", { subjectId: detail.id, topicId: t.id })}
+                              className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold text-zinc-700 hover:bg-zinc-900 hover:text-white hover:border-zinc-900 transition shrink-0"
+                            >
+                              Praticar
+                            </button>
                           )}
                         </div>
                         {t.subtopics.length > 0 && (

@@ -1,27 +1,32 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AnswerResult, Question, SubjectSummary } from "../types";
-import { CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, XCircle } from "lucide-react";
+import type { AnswerResult, NavigateContext, Question, SubjectSummary } from "../types";
+import { CheckCircle2, ChevronLeft, ChevronRight, Lightbulb, RotateCcw, Scissors, Search, XCircle } from "lucide-react";
 
 interface Props {
   subjects: SubjectSummary[];
+  initialContext?: NavigateContext;
   onAnswered: () => void;
 }
 
 const PAGE_SIZE = 10;
 
-export function QuestionsView({ subjects, onAnswered }: Props) {
-  const [banca, setBanca] = useState("Todas");
+export function QuestionsView({ subjects, initialContext, onAnswered }: Props) {
+  const [banca, setBanca] = useState(initialContext?.banca || "Todas");
   const [origin, setOrigin] = useState<"all" | "real" | "simulated">("all");
   const [difficulty, setDifficulty] = useState("Todas");
-  const [subjectId, setSubjectId] = useState<number | undefined>(undefined);
-  const [topicId, setTopicId] = useState<number | undefined>(undefined);
+  const [status, setStatus] = useState<"all" | "wrong" | "unanswered">(initialContext?.status || "all");
+  const [search, setSearch] = useState(initialContext?.search || "");
+  const [debouncedSearch, setDebouncedSearch] = useState(initialContext?.search || "");
+  const [subjectId, setSubjectId] = useState<number | undefined>(initialContext?.subjectId);
+  const [topicId, setTopicId] = useState<number | undefined>(initialContext?.topicId);
   const [subtopic, setSubtopic] = useState<string>("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [selected, setSelected] = useState<Record<number, string>>({});
+  const [eliminated, setEliminated] = useState<Record<number, Record<string, boolean>>>({});
   const [results, setResults] = useState<Record<number, AnswerResult>>({});
   const [loading, setLoading] = useState(false);
 
@@ -29,6 +34,14 @@ export function QuestionsView({ subjects, onAnswered }: Props) {
   const childTopics = selectedSubject?.topics ?? [];
   const selectedTopic = childTopics.find((t) => t.id === topicId);
   const childSubtopics = selectedTopic?.subtopics ?? [];
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     setLoading(true);
@@ -40,6 +53,8 @@ export function QuestionsView({ subjects, onAnswered }: Props) {
         subtopic: subtopic || undefined,
         difficulty,
         is_real: origin === "all" ? undefined : origin === "real",
+        status,
+        search: debouncedSearch || undefined,
         page,
         page_size: PAGE_SIZE,
       })
@@ -50,7 +65,7 @@ export function QuestionsView({ subjects, onAnswered }: Props) {
         if (res.page !== page) setPage(res.page);
       })
       .finally(() => setLoading(false));
-  }, [banca, origin, difficulty, subjectId, topicId, subtopic, page]);
+  }, [banca, origin, difficulty, status, debouncedSearch, subjectId, topicId, subtopic, page]);
 
   const handleAnswer = async (qId: number) => {
     const key = selected[qId];
@@ -60,18 +75,99 @@ export function QuestionsView({ subjects, onAnswered }: Props) {
     onAnswered();
   };
 
+  const toggleEliminate = (qId: number, key: string) => {
+    setEliminated((prev) => {
+      const qMap = { ...(prev[qId] || {}) };
+      qMap[key] = !qMap[key];
+      return { ...prev, [qId]: qMap };
+    });
+  };
+
+  const hasActiveFilters =
+    banca !== "Todas" ||
+    origin !== "all" ||
+    difficulty !== "Todas" ||
+    status !== "all" ||
+    Boolean(subjectId) ||
+    Boolean(topicId) ||
+    Boolean(subtopic) ||
+    Boolean(search.trim());
+
+  const clearFilters = () => {
+    setBanca("Todas");
+    setOrigin("all");
+    setDifficulty("Todas");
+    setStatus("all");
+    setSearch("");
+    setDebouncedSearch("");
+    setSubjectId(undefined);
+    setTopicId(undefined);
+    setSubtopic("");
+    setPage(1);
+  };
+
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-zinc-900">
-            Banco de Questões Comentadas <span className="text-sm font-normal text-zinc-500">({total})</span>
-          </h1>
-          <p className="text-xs text-zinc-500">
-            Treine questões reais da FGV e inéditas no padrão BACEN / Cebraspe / Cesgranrio.
-          </p>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-xl font-semibold text-zinc-900">
+              Banco de Questões Comentadas <span className="text-sm font-normal text-zinc-500">({total})</span>
+            </h1>
+            <p className="text-xs text-zinc-500">
+              Treine questões reais da FGV e inéditas no padrão BACEN • Clique direito ou use a tesoura para riscar alternativas.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar no enunciado ou tema..."
+                className="w-full rounded-lg border border-zinc-200 bg-white pl-8 pr-3 py-1.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400"
+              />
+            </div>
+            {hasActiveFilters && (
+              <button
+                onClick={clearFilters}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 shrink-0"
+              >
+                <RotateCcw className="h-3 w-3" /> Limpar
+              </button>
+            )}
+          </div>
         </div>
+
         <div className="flex flex-wrap gap-2">
+          <div className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 text-xs">
+            {(
+              [
+                ["all", "Todas"],
+                ["unanswered", "Não respondidas"],
+                ["wrong", "Caderno de Erros"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => {
+                  setStatus(key);
+                  setPage(1);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  status === key
+                    ? key === "wrong"
+                      ? "bg-rose-600 text-white"
+                      : "bg-zinc-900 text-white"
+                    : "text-zinc-600 hover:text-zinc-900"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <select
             value={banca}
             onChange={(e) => {
@@ -170,14 +266,24 @@ export function QuestionsView({ subjects, onAnswered }: Props) {
           Carregando questões...
         </div>
       ) : questions.length === 0 ? (
-        <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center text-sm text-zinc-500">
-          Nenhuma questão encontrada para esses filtros.
+        <div className="rounded-xl border border-zinc-200 bg-white p-8 text-center space-y-2">
+          <p className="text-sm text-zinc-600">
+            {status === "wrong"
+              ? "Nenhuma questão errada pendente para esses filtros. Ótimo trabalho!"
+              : "Nenhuma questão encontrada para esses filtros."}
+          </p>
+          {hasActiveFilters && (
+            <button onClick={clearFilters} className="text-xs font-semibold text-emerald-700 hover:underline">
+              Limpar todos os filtros
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
           {questions.map((q, idx) => {
             const res = results[q.id];
             const chosen = selected[q.id];
+            const qElim = eliminated[q.id] || {};
             return (
               <div key={q.id} className="rounded-xl border border-zinc-200 bg-white p-5 space-y-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -202,6 +308,7 @@ export function QuestionsView({ subjects, onAnswered }: Props) {
                 <div className="space-y-2">
                   {q.options.map((opt) => {
                     const isSelected = chosen === opt.key;
+                    const isElim = Boolean(qElim[opt.key]);
                     const isCorrectOpt = res && res.correct_key === opt.key;
                     const isWrongSelected = res && isSelected && !res.is_correct;
 
@@ -209,17 +316,42 @@ export function QuestionsView({ subjects, onAnswered }: Props) {
                     if (isCorrectOpt) style = "border-emerald-500 bg-emerald-50/70";
                     else if (isWrongSelected) style = "border-rose-400 bg-rose-50/70";
                     else if (isSelected) style = "border-zinc-900 bg-zinc-50";
+                    else if (isElim && !res) style = "border-zinc-100 bg-zinc-50/70 opacity-60";
 
                     return (
-                      <button
+                      <div
                         key={opt.key}
-                        disabled={Boolean(res)}
-                        onClick={() => setSelected((prev) => ({ ...prev, [q.id]: opt.key }))}
-                        className={`w-full rounded-lg border p-3 text-left text-sm flex items-start gap-3 transition ${style}`}
+                        onContextMenu={(e) => {
+                          if (res) return;
+                          e.preventDefault();
+                          toggleEliminate(q.id, opt.key);
+                        }}
+                        className={`flex items-stretch rounded-lg border transition overflow-hidden ${style}`}
                       >
-                        <span className="font-semibold text-zinc-700 shrink-0">{opt.key})</span>
-                        <span className="text-zinc-800">{opt.text}</span>
-                      </button>
+                        <button
+                          disabled={Boolean(res)}
+                          onClick={() => setSelected((prev) => ({ ...prev, [q.id]: opt.key }))}
+                          className={`flex-1 p-3 text-left text-sm flex items-start gap-3 ${
+                            isElim && !res ? "line-through text-zinc-400" : "text-zinc-800"
+                          }`}
+                        >
+                          <span className="font-semibold text-zinc-700 shrink-0">{opt.key})</span>
+                          <span>{opt.text}</span>
+                        </button>
+                        {!res && (
+                          <button
+                            onClick={() => toggleEliminate(q.id, opt.key)}
+                            title={isElim ? "Restaurar alternativa" : "Eliminar alternativa (ou clique direito)"}
+                            className={`px-2.5 border-l transition flex items-center justify-center ${
+                              isElim
+                                ? "border-zinc-200 bg-zinc-100 text-rose-600"
+                                : "border-zinc-100 text-zinc-300 hover:text-zinc-600 hover:bg-zinc-100"
+                            }`}
+                          >
+                            <Scissors className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>

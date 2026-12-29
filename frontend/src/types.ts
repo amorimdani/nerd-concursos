@@ -91,6 +91,8 @@ export interface SimuladoSession {
   id: number;
   title: string;
   banca_filter: string;
+  exam_mode?: string;
+  time_limit_seconds?: number;
   total_questions: number;
   correct_count: number;
   score_percent: number;
@@ -103,9 +105,15 @@ export interface SimuladoSession {
 export interface SimuladoResult {
   id: number;
   title: string;
+  exam_mode?: string;
   total_questions: number;
   correct_count: number;
+  wrong_count?: number;
+  blank_count?: number;
+  net_score?: number;
   score_percent: number;
+  passed?: boolean;
+  pass_criteria?: string;
   duration_seconds: number;
   breakdown: { subject_name: string; total: number; correct: number; percent: number }[];
   review: {
@@ -134,8 +142,20 @@ export interface DashboardData {
   completed_resources: number;
   total_attempts: number;
   correct_attempts: number;
+  wrong_question_count?: number;
   accuracy_percent: number;
   simulados_completed: number;
   banca_stats: { banca: string; total: number; correct: number; percent: number }[];
   subject_stats: { subject: string; total: number; correct: number; percent: number }[];
+}
+
+export interface NavigateContext {
+  slug?: string;
+  subjectId?: number;
+  topicId?: number;
+  banca?: string;
+  status?: "all" | "wrong" | "unanswered";
+  search?: string;
+  autoStartWrongSimulado?: boolean;
+  presetExamMode?: "fgv" | "cebraspe" | "custom";
 }

@@ -26,6 +26,12 @@ def _ensure_schema_columns() -> None:
         if "is_real" not in cols:
             conn.execute(text("ALTER TABLE questions ADD COLUMN is_real BOOLEAN DEFAULT 0"))
 
+        sim_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(simulado_sessions)")).fetchall()}
+        if "exam_mode" not in sim_cols:
+            conn.execute(text("ALTER TABLE simulado_sessions ADD COLUMN exam_mode VARCHAR(40) DEFAULT 'fgv'"))
+        if "time_limit_seconds" not in sim_cols:
+            conn.execute(text("ALTER TABLE simulado_sessions ADD COLUMN time_limit_seconds INTEGER DEFAULT 0"))
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):

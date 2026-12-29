@@ -157,10 +157,10 @@ const SIMILAR_EXAMS: SimilarExam[] = [
 
 const TIMELINE: TimelineItem[] = [
   {
-    date: "30/11/2026",
-    title: "Monitoramento Diário — Edital Ainda Não Publicado",
+    date: "29/12/2026",
+    title: "Reta Final — Janela de Publicação do Edital",
     detail:
-      "Sem publicação de edital de abertura no DOU ou na FGV Conhecimento nas últimas 24h. Mantida a previsão oficial do Bacen de lançamento até 30/12/2026.",
+      "Sem publicação de edital de abertura até o momento. Mantida a janela prevista pelo Bacen até 30/12/2026 e limite legal de 6 meses da Portaria MGI nº 5.508/2026 no início de janeiro/2027.",
     status: "pending",
   },
   {
@@ -211,7 +211,7 @@ export function ConcursoStatusView() {
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800 border border-amber-200">
             <Radio className="h-3.5 w-3.5 text-amber-600" />
-            Acompanhamento Oficial • Atualizado em 30/11/2026
+            Acompanhamento Oficial • Atualizado em 29/12/2026
           </span>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900">
             Status do Concurso BACEN 2026/2027

@@ -110,6 +110,9 @@ class SimuladoCreateIn(BaseModel):
     subtopic: str | None = None
     category: str | None = None
     is_real: bool | None = None
+    exam_mode: str = "fgv"
+    time_limit_seconds: int = 0
+    only_wrong: bool = False
     count: int = 10
 
 
@@ -118,6 +121,8 @@ class SimuladoOut(BaseModel):
     id: int
     title: str
     banca_filter: str
+    exam_mode: str = "fgv"
+    time_limit_seconds: int = 0
     total_questions: int
     correct_count: int
     score_percent: float
@@ -160,9 +165,15 @@ class SubjectBreakdown(BaseModel):
 class SimuladoResultOut(BaseModel):
     id: int
     title: str
+    exam_mode: str = "fgv"
     total_questions: int
     correct_count: int
+    wrong_count: int = 0
+    blank_count: int = 0
+    net_score: float = 0.0
     score_percent: float
+    passed: bool = False
+    pass_criteria: str = ""
     duration_seconds: int
     breakdown: list[SubjectBreakdown]
     review: list[SimuladoReviewItem]
@@ -175,6 +186,7 @@ class DashboardOut(BaseModel):
     completed_resources: int
     total_attempts: int
     correct_attempts: int
+    wrong_question_count: int = 0
     accuracy_percent: float
     simulados_completed: int
     banca_stats: list[dict]
