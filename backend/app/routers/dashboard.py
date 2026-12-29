@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.models import Topic, StudyResource, QuestionAttempt, Question, SimuladoSession
+from app.routers.questions import get_latest_attempts_map
 from app.schemas import DashboardOut
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -22,6 +23,9 @@ def get_dashboard(db: Session = Depends(get_db)):
     correct_attempts = sum(1 for a in attempts if a.is_correct)
     accuracy_percent = round((correct_attempts / total_attempts) * 100, 1) if total_attempts else 0.0
     simulados_completed = db.query(SimuladoSession).filter(SimuladoSession.completed.is_(True)).count()
+
+    latest_attempts = get_latest_attempts_map(db)
+    wrong_question_count = sum(1 for ok in latest_attempts.values() if not ok)
 
     q_map = {
         q.id: q
@@ -71,6 +75,7 @@ def get_dashboard(db: Session = Depends(get_db)):
         completed_resources=completed_resources,
         total_attempts=total_attempts,
         correct_attempts=correct_attempts,
+        wrong_question_count=wrong_question_count,
         accuracy_percent=accuracy_percent,
         simulados_completed=simulados_completed,
         banca_stats=banca_stats,

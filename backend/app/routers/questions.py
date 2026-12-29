@@ -63,6 +63,44 @@ def filter_questions_by_topic(
     return pool if fallback else []
 
 
+def get_latest_attempts_map(db: Session) -> dict[int, bool]:
+    """Return mapping of question_id -> is_correct for each question's most recent attempt."""
+    attempts = (
+        db.query(QuestionAttempt)
+        .order_by(QuestionAttempt.created_at.asc(), QuestionAttempt.id.asc())
+        .all()
+    )
+    latest: dict[int, bool] = {}
+    for a in attempts:
+        latest[a.question_id] = bool(a.is_correct)
+    return latest
+
+
+def filter_questions_by_status_and_search(
+    pool: list[Question],
+    status: str | None,
+    search: str | None,
+    db: Session,
+) -> list[Question]:
+    """Filter questions by attempt status ('wrong' | 'unanswered') and text search."""
+    result = pool
+    if status in {"wrong", "unanswered"}:
+        latest = get_latest_attempts_map(db)
+        if status == "wrong":
+            result = [q for q in result if q.id in latest and not latest[q.id]]
+        else:
+            result = [q for q in result if q.id not in latest]
+
+    if search and search.strip():
+        needle = _norm(search.strip())
+        result = [
+            q
+            for q in result
+            if needle in _norm(f"{q.statement} {q.topic_tag} {q.orgao} {q.subject.name if q.subject else ''}")
+        ]
+    return result
+
+
 def to_question_out(q: Question) -> QuestionOut:
     """Serialize Question ORM object without leaking correct_key."""
     return QuestionOut(
@@ -109,11 +147,14 @@ def list_questions(
     subtopic: str | None = None,
     difficulty: str | None = None,
     is_real: bool | None = None,
+    status: str | None = None,
+    search: str | None = None,
     db: Session = Depends(get_db),
 ):
-    """List questions filtered by banca, subject, topic/subtopic, difficulty, or real/simulated origin."""
+    """List questions filtered by banca, subject, topic/subtopic, difficulty, origin, status, or text search."""
     questions = _filtered_query(db, banca, subject_id, difficulty, is_real).order_by(Question.id).all()
     questions = filter_questions_by_topic(questions, topic_id, subtopic, db, fallback=False)
+    questions = filter_questions_by_status_and_search(questions, status, search, db)
     return [to_question_out(q) for q in questions]
 
 
@@ -125,14 +166,17 @@ def list_questions_paged(
     subtopic: str | None = None,
     difficulty: str | None = None,
     is_real: bool | None = None,
+    status: str | None = None,
+    search: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=50),
     db: Session = Depends(get_db),
 ):
     """Paginated list of questions with total count and page metadata."""
     query = _filtered_query(db, banca, subject_id, difficulty, is_real).order_by(Question.id)
-    if topic_id or subtopic:
+    if topic_id or subtopic or (status in {"wrong", "unanswered"}) or (search and search.strip()):
         pool = filter_questions_by_topic(query.all(), topic_id, subtopic, db, fallback=False)
+        pool = filter_questions_by_status_and_search(pool, status, search, db)
         total = len(pool)
         total_pages = max(1, math.ceil(total / page_size))
         safe_page = min(page, total_pages)

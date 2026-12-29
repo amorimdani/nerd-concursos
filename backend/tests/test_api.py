@@ -161,3 +161,71 @@ def test_questions_topic_subtopic_difficulty_filters(client: TestClient):
         },
     )
     assert sim_empty.status_code == 400
+
+
+def test_cebraspe_scoring_result_endpoint_and_error_notebook(client: TestClient):
+    # Create a Cebraspe simulado with countdown timer
+    sim_resp = client.post(
+        "/api/simulados",
+        json={
+            "title": "Simulado Cebraspe Teste",
+            "banca": "Todas",
+            "exam_mode": "cebraspe",
+            "time_limit_seconds": 600,
+            "count": 4,
+        },
+    )
+    assert sim_resp.status_code == 200
+    sim = sim_resp.json()
+    assert sim["exam_mode"] == "cebraspe"
+    assert sim["time_limit_seconds"] == 600
+
+    # Leave the last question blank and answer the first three
+    partial_answers = {str(q["id"]): q["options"][0]["key"] for q in sim["questions"][:3]}
+    sub_resp = client.post(
+        f"/api/simulados/{sim['id']}/submit",
+        json={"answers": partial_answers, "duration_seconds": 180},
+    )
+    assert sub_resp.status_code == 200
+    result = sub_resp.json()
+    assert result["exam_mode"] == "cebraspe"
+    assert result["blank_count"] == 1
+    assert result["correct_count"] + result["wrong_count"] == 3
+    assert result["net_score"] == max(0, result["correct_count"] - result["wrong_count"])
+    assert "Cebraspe" in result["pass_criteria"]
+
+    # Retrieve historical result via GET endpoint
+    hist_resp = client.get(f"/api/simulados/{sim['id']}/result")
+    assert hist_resp.status_code == 200
+    hist = hist_resp.json()
+    assert hist["id"] == sim["id"]
+    assert hist["blank_count"] == 1
+    assert len(hist["review"]) == 4
+
+    # Verify question status filters and dashboard wrong_question_count
+    dash = client.get("/api/dashboard").json()
+    assert "wrong_question_count" in dash
+
+    unanswered = client.get("/api/questions/paged?status=unanswered&page=1&page_size=50")
+    assert unanswered.status_code == 200
+
+    search_resp = client.get("/api/questions/paged?search=Scrum&page=1&page_size=20")
+    assert search_resp.status_code == 200
+
+    # If there are wrong questions, test status=wrong and only_wrong simulado creation
+    if dash["wrong_question_count"] > 0:
+        wrong_list = client.get("/api/questions/paged?status=wrong&page=1&page_size=50").json()
+        assert wrong_list["total"] == dash["wrong_question_count"]
+
+        wrong_sim = client.post(
+            "/api/simulados",
+            json={
+                "title": "Revisão Erros",
+                "banca": "Todas",
+                "only_wrong": True,
+                "count": 5,
+            },
+        )
+        assert wrong_sim.status_code == 200
+        assert len(wrong_sim.json()["questions"]) >= 1
+
