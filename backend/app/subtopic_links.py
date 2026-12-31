@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from urllib.parse import quote_plus
 
@@ -12,13 +13,29 @@ def _norm(text: str) -> str:
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
 
 
+def _kw_match(kw: str, target: str) -> bool:
+    """Match keyword on word boundaries to prevent substring false positives."""
+    return re.search(r"(?<!\w)" + re.escape(kw.strip()) + r"(?!\w)", target) is not None
+
+
+TI_SLUGS: frozenset[str] = frozenset({
+    "tecnologia-informacao-geral",
+    "engenharia-software",
+    "seguranca-informacao",
+    "bancos-de-dados",
+    "infraestrutura-ti",
+    "ciencia-de-dados",
+    "gestao-governanca-ti",
+})
+
+
 def _link(title: str, url: str, source: str, kind: str = "artigo") -> dict[str, str]:
     return {"title": title, "url": url, "source": source, "kind": kind}
 
 
-# Specific keyword rules: (keywords_tuple, subject_filter_or_None, link_dict)
+# Specific keyword rules: (keywords_tuple, subject_filter_or_None_or_frozenset, link_dict)
 # Ordered from most specific to broadest so the best matching reference wins first.
-KEYWORD_RULES: list[tuple[tuple[str, ...], str | None, dict[str, str]]] = [
+KEYWORD_RULES: list[tuple[tuple[str, ...], str | frozenset[str] | None, dict[str, str]]] = [
     # --- LEGISLAÇÃO / PLANALTO (exata por número de lei/decreto) ---
     (("14.133", "14133", "nova lei de licitacoes", "licitacoes e contratos"), None,
      _link("Lei nº 14.133/2021 (Texto Oficial)", "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm", "Planalto", "lei")),
@@ -140,37 +157,37 @@ KEYWORD_RULES: list[tuple[tuple[str, ...], str | None, dict[str, str]]] = [
      _link("Guia Planejamento e BSC (ENAP)", "https://repositorio.enap.gov.br/handle/1/2410", "ENAP", "artigo")),
 
     # --- ENGENHARIA DE SOFTWARE & ARQUITETURA ---
-    (("scrum", "sprint", "product owner", "scrum master", "backlog", "daily", "retrospectiva"), None,
+    (("scrum", "sprint", "product owner", "scrum master", "backlog", "daily", "retrospectiva"), TI_SLUGS,
      _link("Scrum Guide Oficial (PT-BR)", "https://scrumguides.org/docs/scrumguide/v2020/2020-Scrum-Guide-PortugueseBR-3.0.pdf", "Scrum.org", "doc")),
-    (("graphql", "schema", "mutation", "resolver"), None,
+    (("graphql", "schema", "mutation", "resolver"), TI_SLUGS,
      _link("GraphQL Learn (Oficial)", "https://graphql.org/learn/", "GraphQL.org", "doc")),
-    (("microsservico", "microservice", "arquitetura de software", "monolit", "domain-driven", "ddd", "api gateway"), None,
+    (("microsservico", "microsservicos", "microservice", "microservices", "arquitetura de software", "monolit", "domain-driven", "ddd", "api gateway"), TI_SLUGS,
      _link("Microservices Guide", "https://martinfowler.com/articles/microservices.html", "Martin Fowler", "artigo")),
-    (("12 factor", "twelve-factor", "twelve factor", "cloud native", "devops", "ci/cd", "entrega continua", "integracao continua"), None,
+    (("12 factor", "twelve-factor", "twelve factor", "cloud native", "devops", "ci/cd", "entrega continua", "integracao continua"), TI_SLUGS,
      _link("The Twelve-Factor App (PT-BR)", "https://12factor.net/pt_br/", "12factor.net", "doc")),
 
     # --- SEGURANÇA DA INFORMAÇÃO ---
-    (("owasp", "sql injection", "xss", "csrf", "vulnerabilidad", "seguranca em aplicacoes", "appsec", "injecao", "broken access"), None,
+    (("owasp", "sql injection", "xss", "csrf", "vulnerabilidade", "vulnerabilidades", "seguranca em aplicacoes", "appsec", "injecao", "broken access"), TI_SLUGS,
      _link("OWASP Top 10 Oficial", "https://owasp.org/projects/top-ten", "OWASP", "doc")),
-    (("api security", "seguranca de api"), None,
+    (("api security", "seguranca de api"), TI_SLUGS,
      _link("OWASP API Security Top 10", "https://api-security.owasp.org/", "OWASP", "doc")),
-    (("nist", "csf", "cybersecurity framework", "gestao de riscos ciberneticos", "resiliencia cibernetica"), None,
+    (("nist", "csf", "cybersecurity framework", "gestao de riscos ciberneticos", "resiliencia cibernetica"), TI_SLUGS,
      _link("NIST Cybersecurity Framework 2.0", "https://www.nist.gov/cyberframework", "NIST", "doc")),
     (("criptografia", "malware", "phishing", "ransomware", "firewall", "engenharia social", "autenticacao", "controle de acesso", "confidencialidade", "integridade", "disponibilidade", "backup"), "seguranca-informacao",
      _link("Cartilha de Segurança (CERT.br)", "https://cartilha.cert.br/", "CERT.br", "guia")),
 
     # --- BANCOS DE DADOS ---
-    (("sql", "ddl", "dml", "dcl", "select", "join", "indice", "index", "view", "trigger", "procedure", "pl/pgsql", "transac", "acid", "normalizac", "sgbd", "postgresql", "relacional"), None,
+    (("sql", "ddl", "dml", "dcl", "select", "join", "indice", "indices", "view", "views", "trigger", "procedure", "pl/pgsql", "transacao", "transacoes", "acid", "normalizacao", "sgbd", "postgresql", "relacional"), TI_SLUGS,
      _link("PostgreSQL SQL Tutorial", "https://www.postgresql.org/docs/current/tutorial-sql.html", "PostgreSQL", "doc")),
 
     # --- INFRAESTRUTURA DE TI ---
-    (("kubernetes", "k8s", "pod", "deployment", "service", "ingress", "orquestracao"), None,
+    (("kubernetes", "k8s", "pod", "pods", "deployment", "service", "ingress", "orquestracao"), TI_SLUGS,
      _link("Kubernetes Concepts (Oficial)", "https://kubernetes.io/docs/concepts/", "Kubernetes.io", "doc")),
-    (("docker", "conteiner", "container", "dockerfile", "compose", "imagem"), None,
+    (("docker", "conteiner", "conteineres", "container", "containers", "dockerfile", "compose", "imagem"), TI_SLUGS,
      _link("Docker Docs — Containers", "https://docs.docker.com/learn/", "Docker Docs", "doc")),
 
     # --- CIÊNCIA DE DADOS & IA ---
-    (("machine learning", "aprendizado de maquina", "supervisionado", "nao supervisionado", "classificacao", "regressao", "cluster", "arvore de decisao", "random forest", "svm", "rede neural", "overfitting", "validacao cruzada", "metrica"), None,
+    (("machine learning", "aprendizado de maquina", "supervisionado", "nao supervisionado", "classificacao", "regressao", "cluster", "clustering", "arvore de decisao", "random forest", "svm", "rede neural", "redes neurais", "overfitting", "validacao cruzada", "metrica", "metricas"), TI_SLUGS,
      _link("scikit-learn User Guide", "https://scikit-learn.org/stable/supervised_learning.html", "scikit-learn", "doc")),
 ]
 
@@ -179,7 +196,7 @@ SUBJECT_FALLBACK_LINKS: dict[str, dict[str, str]] = {
     "lingua-portuguesa": _link("Manual de Redação (Planalto)", "https://www4.planalto.gov.br/centrodeestudos/assuntos/manual-de-redacao-da-presidencia-da-republica", "Planalto", "guia"),
     "raciocinio-logico-estatistica": _link("Estatística Básica (IBGE)", "https://educa.ibge.gov.br/", "IBGE", "doc"),
     "direito-constitucional": _link("Constituição Federal de 1988", "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm", "Planalto", "lei"),
-    "direito-administrativo": _link("Lei nº 14.133/2021 (Licitações)", "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm", "Planalto", "lei"),
+    "direito-administrativo": _link("CF/88 — Administração Pública", "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm", "Planalto", "lei"),
     "prova-discursiva-atualidades": _link("Publicações do Banco Central", "https://www.bcb.gov.br/publicacoes", "BCB", "doc"),
     "economia-sfn": _link("Sistema Financeiro Nacional", "https://www.bcb.gov.br/estabilidadefinanceira/sfn", "BCB", "doc"),
     "controle-e-auditoria": _link("Sistema de Controle Interno", "https://www.gov.br/cgu/pt-br/assuntos/auditoria-e-fiscalizacao/sistema-de-controle-interno", "CGU", "guia"),
@@ -226,9 +243,11 @@ def get_links_for_item(
 
     def _match(target: str) -> None:
         for keywords, slug_filter, link_obj in KEYWORD_RULES:
-            if slug_filter is not None and slug_filter != subject_slug:
+            if isinstance(slug_filter, str) and slug_filter != subject_slug:
                 continue
-            if any(kw in target for kw in keywords):
+            if isinstance(slug_filter, frozenset) and subject_slug not in slug_filter:
+                continue
+            if any(_kw_match(kw, target) for kw in keywords):
                 if link_obj["url"] not in seen_urls:
                     results.append(link_obj)
                     seen_urls.add(link_obj["url"])
