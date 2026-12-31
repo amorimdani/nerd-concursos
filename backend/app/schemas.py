@@ -4,6 +4,13 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 
+class SubtopicLinkOut(BaseModel):
+    title: str
+    url: str
+    source: str
+    kind: str = "artigo"
+
+
 class TopicOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -13,6 +20,8 @@ class TopicOut(BaseModel):
     source_tag: str
     order_index: int
     completed: bool
+    topic_links: list[SubtopicLinkOut] = []
+    subtopic_links: dict[str, list[SubtopicLinkOut]] = {}
 
 
 class ResourceOut(BaseModel):

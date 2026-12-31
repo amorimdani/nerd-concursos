@@ -1,3 +1,10 @@
+export interface SubtopicLink {
+  title: string;
+  url: string;
+  source: string;
+  kind: "artigo" | "doc" | "lei" | "guia" | "curso" | "busca" | string;
+}
+
 export interface Topic {
   id: number;
   subject_id: number;
@@ -6,6 +13,8 @@ export interface Topic {
   source_tag: string;
   order_index: number;
   completed: boolean;
+  topic_links?: SubtopicLink[];
+  subtopic_links?: Record<string, SubtopicLink[]>;
 }
 
 export interface StudyResource {

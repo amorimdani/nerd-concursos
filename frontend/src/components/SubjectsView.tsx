@@ -423,14 +423,69 @@ export function SubjectsView({ subjects, initialSlug, onProgressChange, onNaviga
                             </button>
                           )}
                         </div>
-                        {t.subtopics.length > 0 && (
-                          <ul className="ml-7 space-y-1.5 text-xs leading-relaxed text-zinc-600">
-                            {t.subtopics.map((sub, i) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-zinc-300 shrink-0" />
-                                <span>{sub}</span>
-                              </li>
+                        {t.topic_links && t.topic_links.length > 0 && (
+                          <div className="ml-7 flex flex-wrap items-center gap-1.5">
+                            {t.topic_links.map((lnk, li) => (
+                              <a
+                                key={li}
+                                href={lnk.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={lnk.title}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
+                                  lnk.kind === "busca"
+                                    ? "border-zinc-200 bg-white text-zinc-500 hover:border-zinc-400 hover:text-zinc-900"
+                                    : lnk.kind === "lei"
+                                    ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                                    : lnk.kind === "doc"
+                                    ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                    : "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                                }`}
+                              >
+                                <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                <span>{lnk.source}</span>
+                              </a>
                             ))}
+                          </div>
+                        )}
+                        {t.subtopics.length > 0 && (
+                          <ul className="ml-7 space-y-2 text-xs leading-relaxed text-zinc-600">
+                            {t.subtopics.map((sub, i) => {
+                              const sLinks = t.subtopic_links?.[sub] ?? [];
+                              return (
+                                <li key={i} className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                                  <div className="flex items-start gap-2 min-w-0">
+                                    <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-zinc-300 shrink-0" />
+                                    <span>{sub}</span>
+                                  </div>
+                                  {sLinks.length > 0 && (
+                                    <div className="ml-3.5 flex flex-wrap items-center gap-1 shrink-0 sm:ml-0">
+                                      {sLinks.map((lnk, li) => (
+                                        <a
+                                          key={li}
+                                          href={lnk.url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          title={lnk.title}
+                                          className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                                            lnk.kind === "busca"
+                                              ? "border-zinc-200 bg-white text-zinc-500 hover:border-zinc-400 hover:text-zinc-900"
+                                              : lnk.kind === "lei"
+                                              ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                                              : lnk.kind === "doc"
+                                              ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                              : "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                                          }`}
+                                        >
+                                          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                          <span>{lnk.source}</span>
+                                        </a>
+                                      ))}
+                                    </div>
+                                  )}
+                                </li>
+                              );
+                            })}
                           </ul>
                         )}
                       </div>

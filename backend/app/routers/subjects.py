@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.database import get_db
 from app.models import Subject, Topic, StudyResource, Question
 from app.schemas import SubjectSummaryOut, SubjectDetailOut, TopicOut, TopicSummaryOut, ResourceOut
+from app.subtopic_links import build_subtopic_links_map, get_links_for_item
 
 router = APIRouter(prefix="/api/subjects", tags=["subjects"])
 
@@ -70,6 +71,21 @@ def search_topics(q: str, db: Session = Depends(get_db)):
     return matches[:30]
 
 
+def _to_topic_out(topic: Topic, subj: Subject) -> TopicOut:
+    subs = topic.subtopics or []
+    return TopicOut(
+        id=topic.id,
+        subject_id=topic.subject_id,
+        title=topic.title,
+        subtopics=subs,
+        source_tag=topic.source_tag,
+        order_index=topic.order_index,
+        completed=topic.completed,
+        topic_links=get_links_for_item(subj.slug, subj.name, topic.title),
+        subtopic_links=build_subtopic_links_map(subj.slug, subj.name, topic.title, subs),
+    )
+
+
 @router.get("/{slug}", response_model=SubjectDetailOut)
 def get_subject(slug: str, db: Session = Depends(get_db)):
     """Get subject details with ordered topics and public study playlist."""
@@ -86,7 +102,7 @@ def get_subject(slug: str, db: Session = Depends(get_db)):
     summary = _to_summary(subj, q_count)
     return SubjectDetailOut(
         **summary.model_dump(exclude={"topics"}),
-        topics=[TopicOut.model_validate(t) for t in subj.topics],
+        topics=[_to_topic_out(t, subj) for t in subj.topics],
         resources=[ResourceOut.model_validate(r) for r in subj.resources],
     )
 
@@ -94,14 +110,14 @@ def get_subject(slug: str, db: Session = Depends(get_db)):
 @router.patch("/topics/{topic_id}/toggle", response_model=TopicOut)
 def toggle_topic(topic_id: int, db: Session = Depends(get_db)):
     """Toggle completion status of an ordered study topic."""
-    topic = db.query(Topic).filter(Topic.id == topic_id).first()
+    topic = db.query(Topic).options(joinedload(Topic.subject)).filter(Topic.id == topic_id).first()
     if not topic:
         raise HTTPException(status_code=404, detail="Tópico não encontrado")
     topic.completed = not topic.completed
     topic.completed_at = datetime.now(timezone.utc) if topic.completed else None
     db.commit()
     db.refresh(topic)
-    return TopicOut.model_validate(topic)
+    return _to_topic_out(topic, topic.subject)
 
 
 @router.patch("/resources/{resource_id}/toggle", response_model=ResourceOut)

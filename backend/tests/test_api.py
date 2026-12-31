@@ -37,10 +37,18 @@ def test_subjects_and_playlist_toggle(client: TestClient):
     assert len(body["topics"]) >= 1
     assert len(body["resources"]) >= 1
 
-    topic_id = body["topics"][0]["id"]
+    topic = body["topics"][0]
+    assert len(topic["topic_links"]) >= 1
+    assert all(lnk["url"].startswith("https://") for lnk in topic["topic_links"])
+    for sub in topic["subtopics"]:
+        assert sub in topic["subtopic_links"]
+        assert len(topic["subtopic_links"][sub]) >= 1
+
+    topic_id = topic["id"]
     t_resp = client.patch(f"/api/subjects/topics/{topic_id}/toggle")
     assert t_resp.status_code == 200
     assert t_resp.json()["completed"] is True
+    assert len(t_resp.json()["topic_links"]) >= 1
 
     res_id = body["resources"][0]["id"]
     r_resp = client.patch(f"/api/subjects/resources/{res_id}/toggle")
